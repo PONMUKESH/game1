@@ -1,0 +1,701 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Single Shot Range</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #f7f3e8;
+      --muted: #b9c1c9;
+      --line: rgba(255, 255, 255, 0.18);
+      --panel: rgba(12, 18, 24, 0.78);
+      --accent: #f2c94c;
+      --danger: #ff6262;
+      --good: #65d6a6;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #0a1014;
+      color: var(--ink);
+    }
+
+    body {
+      user-select: none;
+      touch-action: none;
+    }
+
+    #game {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      cursor: none;
+      background: #0a1014;
+    }
+
+    .hud {
+      position: fixed;
+      inset: 18px 18px auto 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .stats,
+    .actions {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      min-width: 0;
+    }
+
+    .stat,
+    button {
+      min-height: 42px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.24);
+    }
+
+    .stat {
+      min-width: 86px;
+      padding: 7px 11px 8px;
+    }
+
+    .label {
+      display: block;
+      color: var(--muted);
+      font-size: 10px;
+      line-height: 1;
+      letter-spacing: 0;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .value {
+      display: block;
+      margin-top: 4px;
+      font-weight: 800;
+      font-size: 20px;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    button {
+      pointer-events: auto;
+      color: var(--ink);
+      padding: 0 13px;
+      font-weight: 800;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+
+    .center {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 18px;
+      z-index: 3;
+      pointer-events: none;
+    }
+
+    .dialog {
+      width: min(440px, calc(100vw - 36px));
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: rgba(8, 13, 17, 0.88);
+      box-shadow: 0 28px 90px rgba(0, 0, 0, 0.48);
+      backdrop-filter: blur(18px);
+      padding: 22px;
+      pointer-events: auto;
+      text-align: center;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(34px, 6vw, 64px);
+      line-height: 0.95;
+      letter-spacing: 0;
+    }
+
+    p {
+      margin: 13px 0 18px;
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.45;
+    }
+
+    .primary {
+      width: 100%;
+      height: 48px;
+      background: linear-gradient(135deg, #f2c94c, #ff8a4c);
+      color: #17120a;
+      border-color: rgba(255, 255, 255, 0.3);
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    .hit-pop {
+      position: fixed;
+      left: 50%;
+      top: 86px;
+      transform: translateX(-50%);
+      z-index: 2;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: rgba(12, 18, 24, 0.82);
+      border: 1px solid var(--line);
+      color: var(--good);
+      font-weight: 900;
+      font-size: 16px;
+      opacity: 0;
+      transition: opacity 120ms ease, transform 220ms ease;
+      pointer-events: none;
+    }
+
+    .hit-pop.show {
+      opacity: 1;
+      transform: translate(-50%, -10px);
+    }
+
+    @media (max-width: 680px) {
+      .hud {
+        inset: 10px 10px auto 10px;
+        align-items: flex-start;
+      }
+
+      .stats {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        width: min(260px, calc(100vw - 90px));
+      }
+
+      .stat {
+        min-width: 0;
+        min-height: 38px;
+        padding: 7px 9px;
+      }
+
+      .value {
+        font-size: 18px;
+      }
+
+      button {
+        min-height: 38px;
+        padding: 0 10px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game" aria-label="Aiming and shooting game"></canvas>
+
+  <div class="hud" aria-live="polite">
+    <div class="stats">
+      <div class="stat">
+        <span class="label">Score</span>
+        <span class="value" id="score">0</span>
+      </div>
+      <div class="stat">
+        <span class="label">Time</span>
+        <span class="value" id="time">45</span>
+      </div>
+      <div class="stat">
+        <span class="label">Streak</span>
+        <span class="value" id="streak">0</span>
+      </div>
+      <div class="stat">
+        <span class="label">Accuracy</span>
+        <span class="value" id="accuracy">100%</span>
+      </div>
+    </div>
+    <div class="actions">
+      <button type="button" id="restart" title="Restart round">Reset</button>
+    </div>
+  </div>
+
+  <div class="hit-pop" id="hitPop">+10</div>
+
+  <div class="center" id="menu">
+    <div class="dialog">
+      <h1>Single Shot Range</h1>
+      <p>Aim with the pointer. Click or tap to fire the only gun. Hit clean shots, chain streaks, and keep the range moving.</p>
+      <button type="button" class="primary" id="start">Start Round</button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const scoreEl = document.getElementById("score");
+    const timeEl = document.getElementById("time");
+    const streakEl = document.getElementById("streak");
+    const accuracyEl = document.getElementById("accuracy");
+    const menu = document.getElementById("menu");
+    const startButton = document.getElementById("start");
+    const restartButton = document.getElementById("restart");
+    const hitPop = document.getElementById("hitPop");
+
+    const state = {
+      running: false,
+      width: 0,
+      height: 0,
+      dpr: 1,
+      pointer: { x: 0, y: 0, active: false },
+      score: 0,
+      streak: 0,
+      bestStreak: 0,
+      shots: 0,
+      hits: 0,
+      timeLeft: 45,
+      roundStart: 0,
+      lastFrame: 0,
+      recoil: 0,
+      muzzleFlash: 0,
+      shake: 0,
+      targets: [],
+      particles: [],
+      ripples: [],
+      nextTargetId: 1
+    };
+
+    const rand = (min, max) => min + Math.random() * (max - min);
+    function resize() {
+      state.dpr = Math.min(window.devicePixelRatio || 1, 2);
+      state.width = window.innerWidth;
+      state.height = window.innerHeight;
+      canvas.width = Math.floor(state.width * state.dpr);
+      canvas.height = Math.floor(state.height * state.dpr);
+      canvas.style.width = `${state.width}px`;
+      canvas.style.height = `${state.height}px`;
+      ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+      if (!state.pointer.active) {
+        state.pointer.x = state.width * 0.5;
+        state.pointer.y = state.height * 0.52;
+      }
+    }
+
+    function resetRound() {
+      state.running = true;
+      state.score = 0;
+      state.streak = 0;
+      state.bestStreak = 0;
+      state.shots = 0;
+      state.hits = 0;
+      state.timeLeft = 45;
+      state.roundStart = performance.now();
+      state.lastFrame = performance.now();
+      state.recoil = 0;
+      state.muzzleFlash = 0;
+      state.shake = 0;
+      state.targets = [];
+      state.particles = [];
+      state.ripples = [];
+      state.nextTargetId = 1;
+      menu.classList.add("hidden");
+      for (let i = 0; i < 7; i += 1) spawnTarget(i < 3);
+      updateHud();
+    }
+
+    function endRound() {
+      state.running = false;
+      const accuracy = state.shots ? Math.round((state.hits / state.shots) * 100) : 100;
+      menu.querySelector("h1").textContent = "Round Complete";
+      menu.querySelector("p").textContent = `Score ${state.score}. Accuracy ${accuracy}%. Best streak ${state.bestStreak}.`;
+      startButton.textContent = "Play Again";
+      menu.classList.remove("hidden");
+    }
+
+    function spawnTarget(isInitial = false) {
+      const radius = rand(24, 46);
+      const yMin = Math.max(96, state.height * 0.16);
+      const yMax = Math.max(yMin + 20, state.height * 0.72);
+      const fromLeft = Math.random() > 0.5;
+      const x = isInitial ? rand(radius + 30, state.width - radius - 30) : fromLeft ? -radius : state.width + radius;
+      const y = rand(yMin, yMax);
+      const speed = rand(56, 138) * (fromLeft ? 1 : -1);
+      const bob = rand(0.7, 1.8);
+      const value = radius < 31 ? 18 : radius < 38 ? 14 : 10;
+      state.targets.push({
+        id: state.nextTargetId,
+        x,
+        y,
+        baseY: y,
+        vx: speed,
+        radius,
+        value,
+        bob,
+        phase: rand(0, Math.PI * 2),
+        life: 0,
+        color: Math.random() > 0.5 ? "#ff6262" : "#65d6a6"
+      });
+      state.nextTargetId += 1;
+    }
+
+    function updateHud() {
+      const accuracy = state.shots ? Math.round((state.hits / state.shots) * 100) : 100;
+      scoreEl.textContent = state.score;
+      timeEl.textContent = Math.ceil(state.timeLeft);
+      streakEl.textContent = state.streak;
+      accuracyEl.textContent = `${accuracy}%`;
+    }
+
+    function pointerFromEvent(event) {
+      const touch = event.touches && event.touches[0];
+      const source = touch || event;
+      state.pointer.x = source.clientX;
+      state.pointer.y = source.clientY;
+      state.pointer.active = true;
+    }
+
+    function shoot(event) {
+      pointerFromEvent(event);
+      if (!state.running) return;
+      state.shots += 1;
+      state.recoil = 1;
+      state.muzzleFlash = 1;
+      state.shake = 1;
+      state.ripples.push({ x: state.pointer.x, y: state.pointer.y, t: 0 });
+
+      let hitIndex = -1;
+      let bestDistance = Infinity;
+      for (let i = 0; i < state.targets.length; i += 1) {
+        const target = state.targets[i];
+        const distance = Math.hypot(target.x - state.pointer.x, target.y - state.pointer.y);
+        if (distance < target.radius && distance < bestDistance) {
+          bestDistance = distance;
+          hitIndex = i;
+        }
+      }
+
+      if (hitIndex >= 0) {
+        const target = state.targets.splice(hitIndex, 1)[0];
+        const centerBonus = Math.max(0, Math.round((1 - bestDistance / target.radius) * 8));
+        const streakBonus = Math.min(10, Math.floor(state.streak / 3) * 2);
+        const points = target.value + centerBonus + streakBonus;
+        state.hits += 1;
+        state.streak += 1;
+        state.bestStreak = Math.max(state.bestStreak, state.streak);
+        state.score += points;
+        showHit(points);
+        burst(target.x, target.y, target.color);
+        spawnTarget();
+        if (state.score > 0 && state.score % 90 < points) spawnTarget();
+      } else {
+        state.streak = 0;
+        spark(state.pointer.x, state.pointer.y);
+      }
+      updateHud();
+    }
+
+    function showHit(points) {
+      hitPop.textContent = `+${points}`;
+      hitPop.classList.remove("show");
+      window.setTimeout(() => hitPop.classList.add("show"), 10);
+      window.setTimeout(() => hitPop.classList.remove("show"), 360);
+    }
+
+    function burst(x, y, color) {
+      for (let i = 0; i < 22; i += 1) {
+        const angle = rand(0, Math.PI * 2);
+        const speed = rand(90, 360);
+        state.particles.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          size: rand(2, 6),
+          color,
+          life: rand(0.35, 0.75),
+          age: 0
+        });
+      }
+    }
+
+    function spark(x, y) {
+      for (let i = 0; i < 8; i += 1) {
+        state.particles.push({
+          x,
+          y,
+          vx: rand(-80, 80),
+          vy: rand(-80, 80),
+          size: rand(1, 3),
+          color: "#f2c94c",
+          life: rand(0.18, 0.34),
+          age: 0
+        });
+      }
+    }
+
+    function update(dt, now) {
+      if (state.running) {
+        state.timeLeft = Math.max(0, 45 - (now - state.roundStart) / 1000);
+        if (state.timeLeft <= 0) endRound();
+      }
+
+      state.recoil = Math.max(0, state.recoil - dt * 5.8);
+      state.muzzleFlash = Math.max(0, state.muzzleFlash - dt * 8);
+      state.shake = Math.max(0, state.shake - dt * 7);
+
+      for (const target of state.targets) {
+        target.life += dt;
+        target.x += target.vx * dt;
+        target.y = target.baseY + Math.sin(target.life * target.bob * Math.PI * 2 + target.phase) * 16;
+      }
+
+      state.targets = state.targets.filter((target) => {
+        const gone = target.vx > 0 ? target.x - target.radius > state.width + 60 : target.x + target.radius < -60;
+        if (gone && state.running) spawnTarget();
+        return !gone;
+      });
+
+      for (const particle of state.particles) {
+        particle.age += dt;
+        particle.x += particle.vx * dt;
+        particle.y += particle.vy * dt;
+        particle.vy += 420 * dt;
+      }
+      state.particles = state.particles.filter((particle) => particle.age < particle.life);
+
+      for (const ripple of state.ripples) ripple.t += dt;
+      state.ripples = state.ripples.filter((ripple) => ripple.t < 0.28);
+      updateHud();
+    }
+
+    function drawBackground() {
+      const gradient = ctx.createLinearGradient(0, 0, 0, state.height);
+      gradient.addColorStop(0, "#10222b");
+      gradient.addColorStop(0.58, "#15201e");
+      gradient.addColorStop(1, "#11100d");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, state.width, state.height);
+
+      ctx.fillStyle = "rgba(242, 201, 76, 0.08)";
+      for (let i = 0; i < 7; i += 1) {
+        const x = (i / 6) * state.width;
+        ctx.fillRect(x - 1, state.height * 0.12, 2, state.height * 0.65);
+      }
+
+      ctx.fillStyle = "#28332e";
+      ctx.fillRect(0, state.height * 0.78, state.width, state.height * 0.22);
+      ctx.fillStyle = "rgba(255,255,255,0.07)";
+      ctx.fillRect(0, state.height * 0.78, state.width, 2);
+
+      ctx.fillStyle = "rgba(0,0,0,0.16)";
+      for (let i = 0; i < 26; i += 1) {
+        const x = (i * 173) % Math.max(state.width, 1);
+        const y = state.height * 0.8 + ((i * 47) % Math.max(state.height * 0.16, 1));
+        ctx.fillRect(x, y, 90, 2);
+      }
+    }
+
+    function drawTarget(target) {
+      ctx.save();
+      ctx.translate(target.x, target.y);
+      ctx.shadowColor = target.color;
+      ctx.shadowBlur = 18;
+      ctx.fillStyle = "#f7f3e8";
+      ctx.beginPath();
+      ctx.arc(0, 0, target.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      ctx.fillStyle = target.color;
+      ctx.beginPath();
+      ctx.arc(0, 0, target.radius * 0.74, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#121519";
+      ctx.beginPath();
+      ctx.arc(0, 0, target.radius * 0.43, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#f2c94c";
+      ctx.beginPath();
+      ctx.arc(0, 0, target.radius * 0.19, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "rgba(255,255,255,0.9)";
+      ctx.font = "800 12px Inter, system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(target.value, 0, target.radius + 17);
+      ctx.restore();
+    }
+
+    function drawParticles() {
+      for (const particle of state.particles) {
+        const alpha = 1 - particle.age / particle.life;
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = particle.color;
+        ctx.beginPath();
+        ctx.arc(particle.x, particle.y, particle.size * alpha, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      for (const ripple of state.ripples) {
+        const alpha = 1 - ripple.t / 0.28;
+        ctx.strokeStyle = `rgba(247, 243, 232, ${alpha * 0.8})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(ripple.x, ripple.y, 12 + ripple.t * 190, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    function drawGun() {
+      const gunX = state.width * 0.5;
+      const gunY = state.height + 24;
+      const aimX = state.pointer.x;
+      const aimY = state.pointer.y;
+      const angle = Math.atan2(aimY - gunY, aimX - gunX);
+      const recoilOffset = state.recoil * 18;
+      const barrelLength = Math.min(190, Math.max(122, state.height * 0.18));
+      const gripLength = Math.min(82, state.height * 0.1);
+
+      ctx.save();
+      ctx.translate(gunX, gunY);
+      ctx.rotate(angle);
+      ctx.translate(-recoilOffset, 0);
+
+      ctx.fillStyle = "#0f1215";
+      ctx.strokeStyle = "rgba(255,255,255,0.22)";
+      ctx.lineWidth = 2;
+      roundRect(0, -15, barrelLength, 30, 8, true, true);
+
+      ctx.fillStyle = "#242a2f";
+      roundRect(24, -27, barrelLength * 0.53, 12, 5, true, false);
+      ctx.fillStyle = "#07090b";
+      roundRect(barrelLength - 5, -11, 26, 22, 7, true, false);
+
+      ctx.save();
+      ctx.translate(32, 18);
+      ctx.rotate(1.12);
+      ctx.fillStyle = "#171b1e";
+      roundRect(0, 0, 28, gripLength, 8, true, true);
+      ctx.restore();
+
+      ctx.strokeStyle = "#f2c94c";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(55, 22, 18, 0.15, Math.PI * 0.94);
+      ctx.stroke();
+
+      if (state.muzzleFlash > 0) {
+        ctx.globalAlpha = state.muzzleFlash;
+        ctx.fillStyle = "#f2c94c";
+        ctx.beginPath();
+        ctx.moveTo(barrelLength + 18, 0);
+        ctx.lineTo(barrelLength + 72, -17);
+        ctx.lineTo(barrelLength + 54, 0);
+        ctx.lineTo(barrelLength + 72, 17);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function drawCrosshair() {
+      const x = state.pointer.x;
+      const y = state.pointer.y;
+      const pulse = 1 + state.recoil * 0.55;
+      ctx.save();
+      ctx.strokeStyle = "rgba(247, 243, 232, 0.92)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, 17 * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x - 31 * pulse, y);
+      ctx.lineTo(x - 10 * pulse, y);
+      ctx.moveTo(x + 10 * pulse, y);
+      ctx.lineTo(x + 31 * pulse, y);
+      ctx.moveTo(x, y - 31 * pulse);
+      ctx.lineTo(x, y - 10 * pulse);
+      ctx.moveTo(x, y + 10 * pulse);
+      ctx.lineTo(x, y + 31 * pulse);
+      ctx.stroke();
+      ctx.fillStyle = "rgba(242, 201, 76, 0.95)";
+      ctx.beginPath();
+      ctx.arc(x, y, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function roundRect(x, y, width, height, radius, fill, stroke) {
+      const r = Math.min(radius, width / 2, height / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + width, y, x + width, y + height, r);
+      ctx.arcTo(x + width, y + height, x, y + height, r);
+      ctx.arcTo(x, y + height, x, y, r);
+      ctx.arcTo(x, y, x + width, y, r);
+      ctx.closePath();
+      if (fill) ctx.fill();
+      if (stroke) ctx.stroke();
+    }
+
+    function render(now) {
+      const dt = Math.min(0.033, (now - state.lastFrame) / 1000 || 0);
+      state.lastFrame = now;
+      update(dt, now);
+
+      ctx.save();
+      if (state.shake > 0) {
+        ctx.translate(rand(-4, 4) * state.shake, rand(-4, 4) * state.shake);
+      }
+      drawBackground();
+      state.targets.forEach(drawTarget);
+      drawParticles();
+      drawGun();
+      ctx.restore();
+      drawCrosshair();
+
+      requestAnimationFrame(render);
+    }
+
+    window.addEventListener("resize", resize);
+    window.addEventListener("pointermove", pointerFromEvent);
+    window.addEventListener("pointerdown", shoot);
+    window.addEventListener("touchmove", pointerFromEvent, { passive: false });
+    startButton.addEventListener("click", resetRound);
+    restartButton.addEventListener("click", resetRound);
+    startButton.addEventListener("pointerdown", (event) => event.stopPropagation());
+    restartButton.addEventListener("pointerdown", (event) => event.stopPropagation());
+    document.addEventListener("keydown", (event) => {
+      if (event.code === "Space") shoot({ clientX: state.pointer.x, clientY: state.pointer.y });
+      if (event.key.toLowerCase() === "r") resetRound();
+    });
+
+    resize();
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
